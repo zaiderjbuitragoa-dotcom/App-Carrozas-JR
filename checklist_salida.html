@@ -271,14 +271,23 @@ function comprimir(dataUrl,max,q,conservarPng){
     res({data:conservarPng?c.toDataURL('image/png'):c.toDataURL('image/jpeg',q),w,h,fmt:conservarPng?'PNG':'JPEG'});
   }; im.onerror=()=>rej(new Error('no carga')); im.src=dataUrl; });
 }
+const ERRORES_IMG=[];
+function conBust(u){ return u+(u.indexOf('?')<0?'?':'&')+'pdf='+Date.now()+Math.floor(Math.random()*1000); }
 async function cargarImg(src,opts){
   opts=opts||{}; const u=urlImagen(src); if(!u) return null;
-  let d;
-  try{
-    if(u.startsWith('data:')) d=u;
-    else { const r=await fetch(u,{mode:'cors'}); if(!r.ok) throw new Error(r.status); d=await blobADataURL(await r.blob()); }
-  }catch(e){ try{ d=await viaImgTag(u); }catch(e2){ return null; } }
-  try{ return await comprimir(d,opts.max||1100,opts.q||.82,opts.png); }catch(e){ return null; }
+  let d=null;
+  if(u.startsWith('data:')) d=u;
+  else{
+    // 1) petición nueva (evita la copia en caché hecha por <img> sin permisos CORS y la del Service Worker)
+    const intentos=[
+      async()=>{ const r=await fetch(conBust(u),{mode:'cors',cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); return blobADataURL(await r.blob()); },
+      async()=>{ const r=await fetch(u,{mode:'cors',cache:'reload'}); if(!r.ok) throw new Error('HTTP '+r.status); return blobADataURL(await r.blob()); },
+      async()=>viaImgTag(conBust(u))
+    ];
+    for(const f of intentos){ try{ d=await f(); if(d) break; }catch(e){ ERRORES_IMG.push((e&&e.message)||'error de red/CORS'); } }
+  }
+  if(!d){ console.warn('No se pudo descargar la imagen para el PDF:',u.slice(0,120),ERRORES_IMG.slice(-3)); return null; }
+  try{ return await comprimir(d,opts.max||1100,opts.q||.82,opts.png); }catch(e){ ERRORES_IMG.push('formato no válido'); return null; }
 }
 
 /* ───────── PDF profesional ───────── */
@@ -289,7 +298,8 @@ async function descargarPDF(id,btn){
   const c=REG.find(x=>x.ID===id); if(!c) return;
   const txt=btn?btn.innerHTML:''; if(btn){btn.disabled=true;btn.innerHTML='⏳ Generando…';}
   toast('⏳ Generando PDF y descargando fotos…');
-  try{ await generarPDF(c); toast('✅ PDF descargado',2500); }
+  ERRORES_IMG.length=0;
+  try{ const faltan=await generarPDF(c); toast(faltan?('⚠️ PDF descargado, pero '+faltan+' imagen(es) no se pudieron incrustar ('+(ERRORES_IMG.slice(-1)[0]||'bloqueo del servidor')+')'):'✅ PDF descargado',faltan?7000:2500); }
   catch(e){ console.error(e); toast('❌ No se pudo generar el PDF: '+e.message,5000); }
   finally{ if(btn){btn.disabled=false;btn.innerHTML=txt;} }
 }
@@ -416,6 +426,7 @@ async function generarPDF(c){
   }
   const nombre='Checklist_'+String(c.PLACA||'').replace(/\s+/g,'')+'_'+String(c.ID||'').replace(/\s+/g,'')+'_'+String(c.FECHA||'').replace(/\//g,'-')+'.pdf';
   doc.save(nombre);
+  return fotos.filter(f=>!f).length+(firmaChk===null&&c.FIRMA_CONDUCTOR?1:0)+(t&&t.firma&&firmaTr===null?1:0);
 }
 
 /* ───────── Inicio ───────── */
