@@ -172,6 +172,9 @@ function fotosDe(t){ return t ? [t.imagen1,t.imagen2,t.imagen3,t.imagen4].filter
 
 async function cargar(){
   try{
+    // 🔧 v10.26 — siempre se pide la lista de checklists fresca: la caché local dura 6 h y los
+    // checklists los guardan OTROS celulares, así que sin esto el coordinador no los veía aparecer.
+    try{ DB.invalidarCache('Checklist_Salida'); }catch(e){}
     const [rc,rt]=await Promise.all([DB.obtenerHoja('Checklist_Salida'),DB.obtenerHoja('Traslado')]);
     if(!rc.ok) throw new Error(rc.error||'No se pudo leer Checklist_Salida');
     REG=(rc.data||[]).map(prep).sort((a,b)=>fechaClave(b.FECHA).localeCompare(fechaClave(a.FECHA))||numId(b.ID)-numId(a.ID));
