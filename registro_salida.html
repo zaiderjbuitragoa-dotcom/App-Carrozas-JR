@@ -522,6 +522,13 @@
     let checklistPlacaActual   = '';   // placa para la que está abierto el modal
     let checklistCompletadoHoy = false; // true si ya se guardó un checklist hoy para esta placa/sesión
     let guardandoChecklist      = false;
+    // 🔧 v10.26 — identificador único del envío (para que un reintento NO duplique la fila)
+    // y ID del checklist ya guardado (para que "Editar" lo ACTUALICE en vez de crear otro).
+    let checklistUid           = '';
+    let checklistIdGuardado    = '';
+    function nuevoUidChecklist() {
+        return 'CHK-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
 
     // Canvas de firma dentro del modal de checklist (independiente del
     // canvas de "Firma de Responsable" del formulario principal)
@@ -1388,6 +1395,8 @@
     function mostrarBotonChecklist(placa) {
         checklistPlacaActual = placa;
         checklistCompletadoHoy = false;
+        checklistUid = '';
+        checklistIdGuardado = '';
         document.getElementById('bloque-checklist').style.display = 'block';
         document.getElementById('btn-checklist').classList.remove('hecho');
         document.getElementById('checklist-icono').textContent = '📋';
@@ -1598,10 +1607,25 @@
             ESTADO_VEHICULO: document.getElementById('chk_estado_vehiculo').value
         };
 
-            // v12.23 — guarda en Google Sheets via DB.guardar()
-            // (gasWrite con cola de concurrencia y reintento automático)
-            const resChk = await DB.guardar('Checklist_Salida', payload, 'insert');
+            // 🔧 v10.26 — Primer guardado: INSERT con CLIENT_UID (anti-duplicado por reintento).
+            //             Si ya se guardó antes y el conductor lo corrige ("Editar"): UPDATE de esa misma fila.
+            // CLIENT_UID solo se envía a Google Sheets (la tabla de Supabase no tiene esa columna).
+            let resChk;
+            if (checklistIdGuardado) {
+                resChk = await DB.guardar('Checklist_Salida', payload, 'update', 'ID', checklistIdGuardado);
+            } else {
+                if (!checklistUid) checklistUid = nuevoUidChecklist();
+                if (window.JR_BACKEND !== 'supabase') payload.CLIENT_UID = checklistUid;
+                resChk = await DB.guardar('Checklist_Salida', payload, 'insert');
+            }
             if (!resChk.ok) throw new Error(resChk.error || 'Error desconocido al guardar');
+
+            // El servidor devuelve el ID asignado (CHK-000NN). Si no vino, algo no se escribió.
+            const dRes = resChk.data || {};
+            const idGuardado = checklistIdGuardado || dRes.id || dRes.ID || '';
+            // (En Google Sheets el servidor siempre devuelve el ID; en Supabase puede no devolver la fila.)
+            if (!idGuardado && window.JR_BACKEND !== 'supabase') throw new Error('El servidor no confirmó el ID del checklist. Intenta guardar de nuevo.');
+            checklistIdGuardado = idGuardado;
 
             // Invalidar caché para que el próximo cargarUltimoChecklist
             // vea este checklist recién guardado.
@@ -1609,7 +1633,7 @@
 
             marcarChecklistHecho();
             cerrarChecklist();
-            Swal.fire('✅ Checklist Guardado', 'El estado de la carroza quedó registrado correctamente.', 'success');
+            Swal.fire('✅ Checklist Guardado', idGuardado ? 'Quedó registrado con el N° <b>' + idGuardado + '</b>.' : 'El estado de la carroza quedó registrado correctamente.', 'success');
 
         } catch(e) {
             console.error('Error guardando checklist:', e);
