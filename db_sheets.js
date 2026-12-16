@@ -414,7 +414,10 @@ function _fmtFechaHoraGAS(valorISO) {
   const m = valorISO.match(RE_ISO_FECHA_HORA);
   if (!m) return valorISO;
   const utcMs = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
-  const local = new Date(utcMs - OFFSET_COLOMBIA_MS);
+  // Solo se resta el desfase si el texto viene en UTC (termina en Z o +00:00).
+  // "AAAA-MM-DD HH:MM:SS" del backend YA es hora de Colombia: restarle 5 h corría la fecha al día anterior.
+  const esUTC = /(Z|\+00:?00)$/.test(valorISO);
+  const local = new Date(utcMs - (esUTC ? OFFSET_COLOMBIA_MS : 0));
   // Celda que solo tenía HORA → Sheets la ancló al día cero (30/12/1899).
   if (m[1] === '1899' && m[2] === '12' && m[3] === '30') {
     return local.getUTCHours().toString().padStart(2, '0') + ':' + local.getUTCMinutes().toString().padStart(2, '0');
