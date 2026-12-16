@@ -33,7 +33,7 @@
   window.JR_BACKEND = backend;
   window.JR_BACKEND_DEFAULT = DEFAULT_BACKEND;
   window.JR_BACKEND_FORZADO = forzado;
-  document.write('<scr' + 'ipt src="db_' + backend + '.js?v=13.6"></scr' + 'ipt>');
+  document.write('<scr' + 'ipt src="db_' + backend + '.js?v=13.7"></scr' + 'ipt>');
 
   // ── Consulta del ajuste global (no se hace en pestañas forzadas) ──
   function hayTrabajoEnCurso() {
